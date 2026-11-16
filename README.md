@@ -1,1 +1,68 @@
-# mirage-test
+# Mirage on Android: on-device scene description & walking-path check
+
+An Android test app for [Cactus Mirage](https://huggingface.co/Cactus-Compute/mirage). Mirage is a 51M-parameter vision model (21.6 MB, 2-bit). It returns objects, boxes, masks, OCR text, relations and short reasoning as JSON in a single pass. Everything runs on the phone CPU through the [Cactus runtime](https://huggingface.co/Cactus-Compute/cactus) (`libcactus.a`, called over JNI).
+
+The app has two modes:
+
+1. **Viewfinder ("What is this?")**: tap to describe the current camera frame.
+2. **Live path check**: frames are analysed back to back and give a **GO / STOP** decision. This is a prototype for camera glasses for blind users.
+
+A RAM meter is always at the top: system RAM used / total, and the app's PSS.
+
+## 1. Viewfinder: describe the scene
+
+![Viewfinder describe](docs/viewfinder_describe.jpg)
+
+- The camera fills 2/3 of the screen. "What is this?" sends the visible frame, scaled to at most 1024 px, to `cactus_describe`. The request includes every section: scene, objects, text, relations and reasoning.
+- Mirage doesn't write prose. The app formats the JSON into Description (Mirage's reasoning trace), Objects, Relations, Text and Scene.
+- The app shows generation time and model load time. Raw JSON is logged to Logcat under the tag `Mirage`.
+
+## 2. Live path check (GO / STOP)
+
+![Live path check](docs/live_path_check.jpg)
+
+*Frames from a field test. The cyan lines are the 0.8 m walking corridor projected onto the floor. The red line is the 2 m stop line. Boxes are red when blocking, amber when in the path, and grey otherwise.*
+
+How it decides:
+
+- **Mirage detects objects.** Each call requests objects with boxes and mask outlines on a 512 px frame.
+- **Geometry gives distance.** The phone's tilt (gravity sensor), the camera's focal length and sensor size (Camera2), and the camera height together form a flat-ground pinhole model. Where an object's outline meets the floor gives its distance and sideways offset.
+- **STOP** if any non-floor object touches the floor inside the corridor and closer than the stop distance. The corridor, distance lines and stop line move live with your head tilt, like ADAS guide lines.
+- **Mirage vote:** a separate `form` call asks for `path_ahead` as clear or blocked. If `blocked` is at least 0.77 for 3 frames in a row, the app also forces STOP.
+- **Fail-safe:** STOP takes effect after one frame, GO needs 2 clear frames. The app shows UNSURE (never GO) when the tilt is out of range, the phone leans sideways, the engine errors, or the stop line is out of view.
+- A short beep plays on STOP. Height, stop distance and path width can be adjusted on screen.
+- **Session dump:** each frame goes to `Android/data/com.example.mirage_app/files/live_session/` as the exact model input `.jpg` plus a `.json` with tilt, settings, timings, assessments, the vote and the raw output. A new session wipes the previous one.
+
+## Findings so far
+
+- The phone (Nothing AIN065) takes about 200 ms per objects-only call on CPU. A full describe takes under 700 ms end to end.
+- If `form` is in the options, the engine returns **only** the form and no objects. The vote therefore runs as a second call.
+- The engine sometimes writes scores as bare `nan` / `-nan(ind)`, which is invalid JSON. These are sanitised before parsing.
+- On a plain wall, Mirage mostly abstains on the vote and often doesn't detect the wall as an object. Walls, glass, drop-offs and overhangs need real depth, such as the planned stereo camera stage.
+
+> ⚠️ This is a research prototype and not a mobility aid. Don't rely on it for safety.
+
+## Build
+
+- Android Studio with AGP 8.12, NDK `27.0.12077973` and CMake 3.22.1.
+- **arm64 devices only.** The Cactus runtime is linked for `arm64-v8a`, so it won't run on x86 emulators.
+- `./gradlew assembleDebug`
+
+## Layout
+
+```
+app/src/main/assets/mirage/        mirage.cact (2-bit weights) + config.json
+third_party/cactus/android-arm64/  libcactus.a + cactus.h (Cactus runtime 4.1.1)
+app/src/main/cpp/                  JNI bridge (mirage_jni.cpp) + CMake
+app/src/main/java/.../
+  CactusNative.kt, MirageEngine.kt  native calls, frame preparation
+  MirageFormatter.kt                JSON -> readable description
+  PathCheck.kt                      ground model, GO/STOP rule, vote trigger
+  CameraOptics.kt, DeviceTilt.kt    focal length / sensor size, phone pitch
+  SessionRecorder.kt                per-frame dump
+  ui/                               Compose screens + path overlay
+```
+
+## Credits
+
+Mirage weights and the Cactus runtime are by [Cactus Compute](https://cactuscompute.com/blog/mirage), Apache-2.0 (see `third_party/cactus/LICENSE`).
