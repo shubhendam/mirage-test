@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import com.example.mirage_app.ui.LiveScreen
 import com.example.mirage_app.ui.LoadScreen
 import com.example.mirage_app.ui.RamMeter
+import com.example.mirage_app.ui.SessionsScreen
 import com.example.mirage_app.ui.ViewfinderScreen
 import com.example.mirage_app.ui.theme.MirageappTheme
 
@@ -52,6 +53,7 @@ fun MirageApp(viewModel: MirageViewModel, modifier: Modifier = Modifier) {
                 onLoad = viewModel::loadModel,
                 onOpenViewfinder = viewModel::openViewfinder,
                 onOpenLive = viewModel::openLive,
+                onOpenSessions = viewModel::openSessions,
             )
             Screen.Viewfinder -> ViewfinderScreen(
                 loadMillis = (viewModel.loadState as? LoadState.Loaded)?.millis,
@@ -70,6 +72,13 @@ fun MirageApp(viewModel: MirageViewModel, modifier: Modifier = Modifier) {
                 mirageVote = viewModel.mirageVote,
                 onMirageVoteChange = { viewModel.mirageVote = it },
                 analyze = viewModel::analyzeLiveFrame,
+            )
+            Screen.Sessions -> SessionsScreen(
+                sessions = viewModel.sessions,
+                rootPath = viewModel.sessionsRoot,
+                onDelete = viewModel::deleteSession,
+                onDeleteAll = viewModel::deleteAllSessions,
+                onBack = viewModel::closeScreen,
             )
         }
     }

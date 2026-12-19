@@ -13,10 +13,12 @@ import kotlin.math.tan
 
 enum class Decision { Go, Stop, Unsure }
 
+/** [minScore]: objects Mirage is less sure of than this are shown but never cause STOP. */
 data class LiveSettings(
     val heightM: Double = 1.5,
     val stopDistanceM: Double = 2.0,
     val pathWidthM: Double = 0.8,
+    val minScore: Double = 0.45,
 )
 
 /**
@@ -32,9 +34,13 @@ data class Detection(
     val bottom: Double,
     val outlines: List<DoubleArray> = emptyList(),
 ) {
-    /** Floors, roads and similar surfaces are what we walk on, not obstacles. */
+    /**
+     * Floors, mats, roads and similar flat things are what we walk on, not obstacles. Judged by the last
+     * word, the noun: "woven mat" and "wooden floor" are surfaces, "floor lamp" and "street sign" are not.
+     */
     val isSurface: Boolean
-        get() = name.lowercase(Locale.ROOT).split(NON_LETTERS).any { it in SURFACE_WORDS }
+        get() = name.lowercase(Locale.ROOT).split(NON_LETTERS).lastOrNull { it.isNotEmpty() }
+            ?.let { it in SURFACE_WORDS || it.removeSuffix("s") in SURFACE_WORDS } == true
 
     /**
      * Where the object meets the floor, as normalised (x, y) points: the lowest mask edge in each of
@@ -66,7 +72,9 @@ data class Detection(
 
 /**
  * [distanceM] is the ground distance to the nearest floor contact inside the walking path (null if none
- * is in the path); [contacts] are the floor contacts used, for drawing.
+ * is in the path); [contacts] are the floor contacts used, for drawing. [zonePoints] counts contacts inside
+ * the stop zone (in the path and nearer than the stop distance). [ignoredBecause] says why an object that
+ * reached the zone still doesn't cause STOP: "floor", "low score" or "edge" (only grazes the zone).
  */
 data class Assessment(
     val detection: Detection,
@@ -74,6 +82,8 @@ data class Assessment(
     val inPath: Boolean,
     val blocking: Boolean,
     val contacts: List<Pair<Double, Double>> = emptyList(),
+    val zonePoints: Int = 0,
+    val ignoredBecause: String? = null,
 )
 
 /**
@@ -90,6 +100,8 @@ data class FrameEvaluation(
     /** True when [decision] is STOP only because of the [VoteTrigger]. */
     val voteTriggered: Boolean = false,
     val error: String? = null,
+    /** Ground distance seen at the bottom edge of the frame, from the height and tilt; null if not computed. */
+    val viewStartsM: Double? = null,
 )
 
 /**
@@ -168,14 +180,20 @@ fun evaluateFrame(
     val nearestVisible = ground.distanceAtRow(h)
     if (nearestVisible == null || nearestVisible > settings.stopDistanceM) {
         return unsure("Tilt down: view starts ${nearestVisible?.let(::meters) ?: "beyond the horizon"} ahead")
+            .copy(viewStartsM = nearestVisible)
     }
 
     val assessments = detections.map { assess(it, ground, settings) }
     val blocker = assessments.filter { it.blocking }.minByOrNull { it.distanceM ?: 0.0 }
     return if (blocker != null) {
-        FrameEvaluation(Decision.Stop, "${blocker.detection.name} ${blocker.distanceM?.let(::meters)} ahead", assessments)
+        FrameEvaluation(
+            Decision.Stop,
+            "${blocker.detection.name} ${blocker.distanceM?.let(::meters)} ahead",
+            assessments,
+            viewStartsM = nearestVisible,
+        )
     } else {
-        FrameEvaluation(Decision.Go, "Clear for ${meters(settings.stopDistanceM)}", assessments)
+        FrameEvaluation(Decision.Go, "Clear for ${meters(settings.stopDistanceM)}", assessments, viewStartsM = nearestVisible)
     }
 }
 
@@ -236,15 +254,34 @@ class DecisionFilter(private val clearFrames: Int = 2) {
 fun meters(value: Double): String = String.format(Locale.US, "%.1f m", value)
 
 // An object is in the path when any of its floor contacts lands inside the corridor; the nearest such
-// contact gives its distance.
+// contact gives the distance. It blocks when enough contacts land inside the stop zone and it isn't a
+// surface or a low-confidence detection.
 private fun assess(detection: Detection, ground: GroundModel, settings: LiveSettings): Assessment {
     val half = settings.pathWidthM / 2
     val contacts = detection.floorContacts()
-    val distance = contacts.mapNotNull { (x, y) ->
+    val inPath = contacts.mapNotNull { (x, y) ->
         ground.distanceAtRow(y * ground.height)?.takeIf { abs(ground.lateralAt(x * ground.width, it)) <= half }
-    }.minOrNull()
-    val blocking = distance != null && !detection.isSurface && distance <= settings.stopDistanceM
-    return Assessment(detection, distance, inPath = distance != null, blocking = blocking, contacts = contacts)
+    }
+    val zonePoints = inPath.count { it <= settings.stopDistanceM }
+    // Without a mask there are only the two bottom corners, so one is enough.
+    val needed = if (detection.outlines.isEmpty()) 1 else MIN_ZONE_POINTS
+    val ignoredBecause = when {
+        zonePoints == 0 -> null
+        detection.isSurface -> "floor"
+        // A null (NaN) score is kept: dropping it could hide a real obstacle.
+        detection.score != null && detection.score < settings.minScore -> "low score"
+        zonePoints < needed -> "edge"
+        else -> null
+    }
+    return Assessment(
+        detection,
+        distanceM = inPath.minOrNull(),
+        inPath = inPath.isNotEmpty(),
+        blocking = zonePoints > 0 && ignoredBecause == null,
+        contacts = contacts,
+        zonePoints = zonePoints,
+        ignoredBecause = ignoredBecause,
+    )
 }
 
 // Boxes are [x1, y1, x2, y2] and masks lists of flat [x, y, ...] polygons, all on a 0-1000 scale of the
@@ -279,8 +316,20 @@ private const val MIN_PITCH_DEG = 5f
 private const val MAX_PITCH_DEG = 80f
 private const val MAX_ROLL_DEG = 25f
 private const val CONTACT_COLUMNS = 48
+
+/** Floor contacts (of [CONTACT_COLUMNS] across the box) that must reach the stop zone; fewer is a graze. */
+const val MIN_ZONE_POINTS = 3
 private val NON_LETTERS = Regex("[^a-z]+")
-private val SURFACE_WORDS = setOf(
-    "floor", "flooring", "ground", "road", "street", "sidewalk", "pavement", "carpet", "rug", "tile", "tiles",
-    "grass", "lawn", "asphalt", "dirt", "sand", "snow", "path", "pathway", "walkway", "shadow",
+/** Safe words: flat things on the floor that never cause STOP (plurals match too). */
+val SURFACE_WORDS = setOf(
+    // floors
+    "floor", "flooring", "floorboard", "ground", "tile", "parquet", "laminate", "hardwood", "linoleum", "concrete",
+    // floor coverings
+    "carpet", "carpeting", "rug", "mat", "doormat", "blanket",
+    // outdoors
+    "road", "street", "sidewalk", "pavement", "footpath", "path", "pathway", "walkway", "driveway", "crosswalk",
+    "crossing", "asphalt", "tarmac", "gravel", "cobblestone", "paving", "grass", "lawn", "turf", "dirt", "soil",
+    "mud", "sand", "snow", "leaves",
+    // light and marks on the floor
+    "shadow", "reflection", "sunlight", "glare", "stain", "marking",
 )

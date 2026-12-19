@@ -11,6 +11,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +27,7 @@ fun LoadScreen(
     onLoad: (openLive: Boolean) -> Unit,
     onOpenViewfinder: () -> Unit,
     onOpenLive: () -> Unit,
+    onOpenSessions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -74,6 +76,12 @@ fun LoadScreen(
                 Button(onClick = { onLoad(false) }) { Text("Retry") }
             }
         }
+
+        // Hidden while loading: a finished "load + live" would jump away from the sessions screen.
+        if (state != LoadState.Loading) {
+            Spacer(Modifier.height(24.dp))
+            TextButton(onClick = onOpenSessions) { Text("Recorded sessions") }
+        }
     }
 }
 
@@ -81,6 +89,12 @@ fun LoadScreen(
 @Composable
 private fun LoadScreenPreview() {
     MirageappTheme {
-        LoadScreen(state = LoadState.Loaded(millis = 42), onLoad = {}, onOpenViewfinder = {}, onOpenLive = {})
+        LoadScreen(
+            state = LoadState.Loaded(millis = 42),
+            onLoad = {},
+            onOpenViewfinder = {},
+            onOpenLive = {},
+            onOpenSessions = {},
+        )
     }
 }

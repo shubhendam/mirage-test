@@ -1,0 +1,111 @@
+{
+  "frame": 1,
+  "time": "2026-12-19T11:19:15.762104Z",
+  "decision": "Stop",
+  "frame_decision": "Stop",
+  "reason": "black square 0.4 m ahead",
+  "detect_ms": 223,
+  "vote_ms": 157,
+  "latency_ms": 382,
+  "settings": {
+    "camera_height_m": 1.5,
+    "stop_distance_m": 2,
+    "path_width_m": 0.8
+  },
+  "tilt": {
+    "pitch_deg": 41.044822692871094,
+    "roll_deg": -1.1401563882827759
+  },
+  "view": {
+    "width": 1080,
+    "height": 1687,
+    "focal_px": 1151.1633068236256,
+    "vertical_fov_deg": 72.4632288595326,
+    "optics_from_device": true
+  },
+  "input": {
+    "width": 328,
+    "height": 512
+  },
+  "assessments": [
+    {
+      "name": "black square",
+      "score": 0.356,
+      "box": [
+        0.007,
+        0.003,
+        0.988,
+        0.995
+      ],
+      "has_mask": true,
+      "distance_m": 0.3510133973748683,
+      "in_path": true,
+      "surface": false,
+      "blocking": true
+    }
+  ],
+  "mirage_vote": {
+    "value": "blocked",
+    "blocked": 0.49568708365524794,
+    "clear": 0.01669077022256067,
+    "abstain": 0.48762214612219124
+  },
+  "vote_streak": 0,
+  "vote_triggered": false,
+  "error": null,
+  "raw_objects": {
+    "objects": [
+      {
+        "id": 1,
+        "name": "black square",
+        "bbox": [
+          7,
+          3,
+          988,
+          995
+        ],
+        "score": 0.356,
+        "mask": [
+          [
+            17,
+            1,
+            13,
+            4,
+            11,
+            35,
+            12,
+            988,
+            17,
+            992,
+            28,
+            992,
+            983,
+            991,
+            988,
+            988,
+            988,
+            934,
+            988,
+            4,
+            983,
+            0,
+            972,
+            0
+          ]
+        ]
+      }
+    ]
+  },
+  "raw_vote": {
+    "form": {
+      "path_ahead": {
+        "value": "blocked",
+        "probabilities": {
+          "clear": 0.01669077022256067,
+          "blocked": 0.49568708365524794,
+          "-": 0.48762214612219124
+        }
+      }
+    }
+  }
+}

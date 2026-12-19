@@ -42,6 +42,7 @@ import com.example.mirage_app.Decision
 import com.example.mirage_app.LiveFrame
 import com.example.mirage_app.LiveSettings
 import com.example.mirage_app.Tilt
+import com.example.mirage_app.meters
 import com.example.mirage_app.rememberDeviceTilt
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -113,11 +114,18 @@ fun LiveScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
+            // What the distance maths assumes: the set height, the measured tilt, and where the
+            // bottom edge of the screen meets the floor as a result.
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Stat("Height ${String.format(Locale.US, "%.2f m", settings.heightM)}", highlight = true)
+                Stat("Tilt ${tilt?.pitchDeg?.roundToInt()?.let { "$it°" } ?: "—"}", highlight = true)
+                Stat("Roll ${tilt?.rollDeg?.roundToInt()?.let { "$it°" } ?: "—"}")
+                Stat("Near ${frame?.evaluation?.viewStartsM?.let(::meters) ?: "—"}")
+            }
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Stat("Gen ${frame?.let { f -> "${f.detectMillis}${f.voteMillis?.let { "+$it" }.orEmpty()} ms" } ?: "—"}")
                 Stat("Lat ${frame?.latencyMillis?.let { "$it ms" } ?: "—"}")
                 Stat("${fps?.let { String.format(Locale.US, "%.1f", it) } ?: "—"} fps")
-                Stat("Tilt ${tilt?.pitchDeg?.roundToInt()?.let { "$it°" } ?: "—"}")
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 val vote = frame?.evaluation?.vote
@@ -174,12 +182,14 @@ private fun DecisionBanner(frame: LiveFrame?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Stat(text: String) {
+private fun Stat(text: String, highlight: Boolean = false) {
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
         fontFamily = FontFamily.Monospace,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = if (highlight) FontWeight.Bold else null,
+        color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
     )
 }
 

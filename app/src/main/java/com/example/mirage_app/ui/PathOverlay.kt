@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextMeasurer
@@ -26,11 +27,17 @@ private val StopColor = Color(0xFFFF1744)
 private val InPathColor = Color(0xFFFFC400)
 private val OtherColor = Color(0xB3FFFFFF)
 private val GuideColor = Color(0x80FFFFFF)
+private val ZoneColor = Color(0x3300E5FF)
 private const val FAR_M = 6
+
+private fun Path.moveTo(point: Offset) = moveTo(point.x, point.y)
+
+private fun Path.lineTo(point: Offset) = lineTo(point.x, point.y)
 
 /**
  * ADAS-style walking corridor projected onto the floor with the live tilt, plus the boxes from the
- * last analysed frame: red = blocking, amber = in the path but beyond the stop line, white = ignored.
+ * last analysed frame: red = blocking, amber = in the path but beyond the stop line, white = ignored. The
+ * shaded part of the corridor, up to the red stop line, is the stop zone.
  */
 @Composable
 fun PathOverlay(
@@ -48,7 +55,7 @@ fun PathOverlay(
             val detection = assessment.detection
             val color = when {
                 assessment.blocking -> StopColor
-                assessment.inPath && !detection.isSurface -> InPathColor
+                assessment.inPath && assessment.ignoredBecause == null && !detection.isSurface -> InPathColor
                 else -> OtherColor
             }
             val topLeft = Offset((detection.left * size.width).toFloat(), (detection.top * size.height).toFloat())
@@ -61,7 +68,10 @@ fun PathOverlay(
             for ((x, y) in assessment.contacts) {
                 drawCircle(color, radius = 2.dp.toPx(), center = Offset((x * size.width).toFloat(), (y * size.height).toFloat()))
             }
-            val label = assessment.distanceM?.let { "${detection.name} ${meters(it)}" } ?: detection.name
+            val distance = assessment.distanceM?.let { " ${meters(it)}" }.orEmpty()
+            // Say why something that reached the stop zone doesn't count (floors need no explaining).
+            val why = assessment.ignoredBecause?.takeIf { it != "floor" }?.let { " ($it)" }.orEmpty()
+            val label = "${detection.name}$distance$why"
             drawLabel(textMeasurer, label, topLeft, labelStyle)
         }
 
@@ -90,6 +100,16 @@ fun PathOverlay(
         }
         if (settings.stopDistanceM > near) {
             val stop = settings.stopDistanceM
+            // Shade the stop zone: only objects whose floor contacts land here can cause STOP.
+            // Straight lines on the floor stay straight on screen, so the four corners are enough.
+            val zone = Path().apply {
+                moveTo(point(-half, near))
+                lineTo(point(-half, stop))
+                lineTo(point(half, stop))
+                lineTo(point(half, near))
+                close()
+            }
+            drawPath(zone, ZoneColor)
             drawLine(StopColor, point(-half, stop), point(half, stop), strokeWidth = 3.dp.toPx())
         }
     }

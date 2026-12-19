@@ -14,10 +14,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.Instant
@@ -30,7 +34,7 @@ sealed interface LoadState {
     data class Failed(val message: String) : LoadState
 }
 
-enum class Screen { Load, Viewfinder, Live }
+enum class Screen { Load, Viewfinder, Live, Sessions }
 
 /** [millis] covers only the engine call that generates the record, not formatting or UI. */
 data class InferenceResult(val text: String, val millis: Long)
@@ -38,7 +42,8 @@ data class InferenceResult(val text: String, val millis: Long)
 /**
  * One analysed live frame. [decision] is smoothed across frames; [evaluation] is this frame alone.
  * [detectMillis] and [voteMillis] are the two Mirage calls; [latencyMillis] runs from grabbing the frame
- * to the decision. [voteStreak] counts consecutive frames with a high `blocked` vote.
+ * to the decision. [voteStreak] counts consecutive frames with a high `blocked` vote. [brightness] is the
+ * input's mean luma, 0..255.
  */
 data class LiveFrame(
     val decision: Decision,
@@ -47,6 +52,7 @@ data class LiveFrame(
     val voteMillis: Long?,
     val latencyMillis: Long,
     val voteStreak: Int,
+    val brightness: Double,
 )
 
 class MirageViewModel(application: Application) : AndroidViewModel(application) {
@@ -57,7 +63,7 @@ class MirageViewModel(application: Application) : AndroidViewModel(application) 
     private val engineExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirage-engine") }
     private val engineDispatcher = engineExecutor.asCoroutineDispatcher()
 
-    private val recorder = SessionRecorder(File(application.getExternalFilesDir(null) ?: application.filesDir, "live_session"))
+    private val recorder = SessionRecorder(File(application.getExternalFilesDir(null) ?: application.filesDir, "sessions"))
 
     // Only touched on the engine thread.
     private val decisionFilter = DecisionFilter()
@@ -90,8 +96,15 @@ class MirageViewModel(application: Application) : AndroidViewModel(application) 
         private set
     var savedFrames by mutableIntStateOf(0)
         private set
-    val sessionDirectory: String get() = recorder.directory.absolutePath
+    private var sessionFolder by mutableStateOf<File?>(null)
+    val sessionDirectory: String get() = (sessionFolder ?: recorder.root).absolutePath
+    val sessionsRoot: String get() = recorder.root.absolutePath
 
+    /** Recorded sessions for the sessions screen, newest first; null while listing. */
+    var sessions by mutableStateOf<List<SessionSummary>?>(null)
+        private set
+
+    private val sessionsMutex = Mutex()
     private var liveFrameIndex = 0
     private var lastLiveResultAt = 0L
     private var lastBeepAt = 0L
@@ -124,7 +137,7 @@ class MirageViewModel(application: Application) : AndroidViewModel(application) 
         if (loadState is LoadState.Loaded) screen = Screen.Viewfinder
     }
 
-    /** Opens the live path check and starts a fresh session, deleting the previous session's frames. */
+    /** Opens the live path check and starts a new session folder; earlier sessions are kept. */
     fun openLive() {
         if (loadState !is LoadState.Loaded) return
         liveFrame = null
@@ -136,8 +149,34 @@ class MirageViewModel(application: Application) : AndroidViewModel(application) 
             decisionFilter.reset()
             voteTrigger.reset()
         }
-        recorder.start(sessionInfo())
+        sessionFolder = recorder.start(sessionInfo())
         screen = Screen.Live
+    }
+
+    fun openSessions() {
+        screen = Screen.Sessions
+        refreshSessions()
+    }
+
+    fun deleteSession(session: SessionSummary) = updateSessions { recorder.delete(session) }
+
+    fun deleteAllSessions() {
+        val all = sessions.orEmpty()
+        updateSessions { all.forEach { recorder.delete(it) } }
+    }
+
+    private fun refreshSessions() = updateSessions {}
+
+    // The mutex keeps changes in tap order, so a slow listing can't overwrite a newer one.
+    private fun updateSessions(change: () -> Unit) {
+        viewModelScope.launch {
+            sessionsMutex.withLock {
+                sessions = withContext(Dispatchers.IO) {
+                    change()
+                    recorder.list()
+                }
+            }
+        }
     }
 
     fun closeScreen() {
@@ -185,14 +224,19 @@ class MirageViewModel(application: Application) : AndroidViewModel(application) 
         val withVote = mirageVote
         val grabbedAt = SystemClock.elapsedRealtime()
         val index = ++liveFrameIndex
+        val session = sessionFolder
         val analysed = try {
             withContext(engineDispatcher) {
                 val input = engine.prepareInput(frame, LIVE_INPUT_SIDE)
+                val brightness = input.meanBrightness()
                 var objectsRaw: String? = null
                 var voteRaw: String? = null
                 var detectMillis = 0L
                 var voteMillis: Long? = null
-                var evaluation = try {
+                // A black frame (camera still starting, lens covered) makes Mirage invent objects; skip it.
+                var evaluation = if (brightness < DARK_BRIGHTNESS) {
+                    FrameEvaluation(Decision.Unsure, "Camera image too dark")
+                } else try {
                     var start = SystemClock.elapsedRealtime()
                     objectsRaw = engine.describeInput(input, LIVE_OBJECT_OPTIONS)
                     detectMillis = SystemClock.elapsedRealtime() - start
@@ -221,12 +265,14 @@ class MirageViewModel(application: Application) : AndroidViewModel(application) 
                     voteMillis = voteMillis,
                     latencyMillis = SystemClock.elapsedRealtime() - grabbedAt,
                     voteStreak = voteTrigger.streak,
+                    brightness = brightness,
                 )
                 Log.d(TAG, "live #$index ${live.decision} (${evaluation.reason}): $objectsRaw $voteRaw")
                 val record = frameRecord(
                     index, live, settings, tilt, optics, frame.width, frame.height, input, objectsRaw, voteRaw,
                 )
-                recorder.record(index, if (input === frame) input.copy(Bitmap.Config.ARGB_8888, false) else input, record)
+                val image = if (input === frame) input.copy(Bitmap.Config.ARGB_8888, false) else input
+                if (session != null) recorder.record(session, index, image, record) else image.recycle()
                 live
             }
         } finally {
@@ -259,6 +305,9 @@ class MirageViewModel(application: Application) : AndroidViewModel(application) 
         .put("vote_options", JSONObject(VOTE_OPTIONS))
         .put("vote_enabled", mirageVote)
         .put("settings", liveSettings.toJson())
+        .put("min_zone_points", MIN_ZONE_POINTS)
+        .put("dark_brightness", DARK_BRIGHTNESS)
+        .put("surface_words", JSONArray(SURFACE_WORDS.sorted()))
 
     override fun onCleared() {
         engineExecutor.shutdown()
@@ -275,5 +324,22 @@ class MirageViewModel(application: Application) : AndroidViewModel(application) 
         const val BEEP_MS = 150
         const val BEEP_REPEAT_MS = 2_500L
         const val ERROR_BACKOFF_MS = 500L
+
+        // Mean luma (0..255) below which a frame counts as black.
+        const val DARK_BRIGHTNESS = 15.0
     }
+}
+
+/** Mean luma, 0..255, sampled over every 7th pixel. Needs a software (non-hardware) bitmap. */
+private fun Bitmap.meanBrightness(): Double {
+    val pixels = IntArray(width * height)
+    getPixels(pixels, 0, width, 0, 0, width, height)
+    var sum = 0L
+    var count = 0
+    for (i in pixels.indices step 7) {
+        val p = pixels[i]
+        sum += 299 * (p shr 16 and 0xFF) + 587 * (p shr 8 and 0xFF) + 114 * (p and 0xFF)
+        count++
+    }
+    return if (count == 0) 0.0 else sum / 1000.0 / count
 }
