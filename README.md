@@ -21,15 +21,15 @@ A RAM meter is always at the top: system RAM used / total, and the app's PSS. A 
 
 ### What Mirage sees vs. what decides STOP
 
-![Model input vs decision](reports/live_session_2026-12-19/frames/frame_03.jpg)
+![Model input vs decision](reports/session_2026-12-19_17-21-23/frames/frame_042.jpg)
 
-*Left: the exact image sent to Mirage. It's the **whole** screen, never cropped. Right: what the decision uses. Only objects whose floor contact lands in the **shaded cyan zone** count. The zone is the 0.8 m-wide corridor from the bottom of the screen up to the red 2 m stop line. Red = caused STOP (here a flat floor mat that Mirage called "cushion"), amber = in the corridor but beyond 2 m, grey = ignored. Dots are the floor contacts.*
+*Left: the exact image sent to Mirage. It's the **whole** screen, never cropped. Right: what the decision uses. Only objects whose floor contact lands in the **shaded cyan zone** count. The zone is the 0.8 m-wide corridor from the bottom of the screen up to the red stop line (2 m here). Red = caused STOP (here a test water bottle at 1.2 m and the wall behind it), amber = in the corridor but beyond the stop line, grey = ignored (`(low score)`, `(edge)`, `[floor]`). Dots are the floor contacts. The header shows the height, tilt and Near the maths used.*
 
 ### A whole session, frame by frame
 
-![Session overview](reports/live_session_2026-12-19/overview.jpg)
+![Session overview](reports/session_2026-12-19_17-21-23/overview.jpg)
 
-*15 frames walking down a hallway (2026-12-19), annotated from the recorded data. The [full analysis](reports/live_session_2026-12-19/README.md) goes through each frame, explains every false STOP, and replays the session with the fixes below.*
+*15 of 154 frames from a 2-minute walk through the house on the current build (2026-12-19 17:21), annotated from the phone's recording. The stop distance was 2 m, then 1 m from frame 53. The test bottle gives STOP inside the stop distance (41, 42) and GO beyond it (141, 149). #135 is a false STOP: Mirage called the floor "bed". The [full analysis](reports/session_2026-12-19_17-21-23/README.md) covers all 154 frames ([contact sheets](reports/session_2026-12-19_17-21-23/sheets/)), every STOP, and the raw recording.*
 
 How it decides:
 
@@ -53,7 +53,13 @@ How it decides:
 - If `form` is in the options, the engine returns **only** the form and no objects. The vote therefore runs as a second call.
 - The engine sometimes writes scores as bare `nan` / `-nan(ind)`, which is invalid JSON. These are sanitised before parsing.
 - On a plain wall, Mirage mostly abstains on the vote and often doesn't detect the wall as an object. Walls, glass, drop-offs and overhangs need real depth, such as the planned stereo camera stage.
-- **Session 2026-12-19** ([analysis](reports/live_session_2026-12-19/README.md)): 6 false STOPs in 15 frames. They came from a black first frame, a flat floor mat under four different names, a 0.30-score junk "wall", and a door frame grazing the corridor edge. With the filters above, the replay drops them to 2. All 3 real STOPs (the end of the hallway) still fire. The 2 left are the mat labelled "cushion" or "ottoman". A single camera can't tell a flat mat from a low cushion.
+- **Why the filters exist:** an earlier 15-frame session had 6 false STOPs. They came from a black first frame, a flat floor mat, a 0.30-score junk "wall", and a door frame grazing the corridor edge.
+- **Walk-through on the current build** ([analysis](reports/session_2026-12-19_17-21-23/README.md)), 154 frames at 1.3 frames/s (median latency 736 ms with the vote on):
+  - The dark start was skipped.
+  - The test bottle was caught every time it was inside the stop distance.
+  - With the old rules, 24 more frames would have been STOP.
+  - Of 62 STOP frames: 46 real, 8 from the Mirage vote, 4 borderline, and **4 false**.
+  - All 4 false ones are **Mirage labelling the floor itself** as "bed", "table" or "wall". That's the next thing to fix.
 
 > ⚠️ This is a research prototype and not a mobility aid. Don't rely on it for safety.
 
@@ -76,8 +82,9 @@ app/src/main/java/.../
   CameraOptics.kt, DeviceTilt.kt    focal length / sensor size, phone pitch
   SessionRecorder.kt                per-session folders: frame dump, list, delete
   ui/                               Compose screens (incl. SessionsScreen) + path overlay
-reports/live_session_2026-12-19/   field-session analysis: README, annotated frames, raw
-                                   recording, render_review.py (offline replay of the rule)
+reports/session_2026-12-19_17-21-23/
+                                   walk-through analysis: README, overview, contact sheets of
+                                   all frames, key frames, raw phone recording, render_session.py
 ```
 
 ## Credits

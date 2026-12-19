@@ -1,0 +1,37 @@
+{
+  "frame": 1,
+  "time": "2026-12-19T11:51:24.187682Z",
+  "decision": "Unsure",
+  "frame_decision": "Unsure",
+  "reason": "Camera image too dark",
+  "brightness": 0,
+  "view_starts_m": null,
+  "detect_ms": 0,
+  "vote_ms": null,
+  "latency_ms": 7,
+  "settings": {
+    "camera_height_m": 1.5,
+    "stop_distance_m": 2,
+    "path_width_m": 0.8,
+    "min_score": 0.45
+  },
+  "tilt": null,
+  "view": {
+    "width": 1080,
+    "height": 1607,
+    "focal_px": 1096.573464176388,
+    "vertical_fov_deg": 72.4632288595326,
+    "optics_from_device": true
+  },
+  "input": {
+    "width": 344,
+    "height": 512
+  },
+  "assessments": [],
+  "mirage_vote": null,
+  "vote_streak": 0,
+  "vote_triggered": false,
+  "error": null,
+  "raw_objects": null,
+  "raw_vote": null
+}

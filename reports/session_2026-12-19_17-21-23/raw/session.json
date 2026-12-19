@@ -1,0 +1,86 @@
+{
+  "started": "2026-12-19T11:51:23.898140Z",
+  "device": "Nothing AIN065",
+  "android": "16",
+  "input_max_side": 512,
+  "object_options": {
+    "sections": [
+      "objects"
+    ],
+    "fields": [
+      "bbox",
+      "score",
+      "mask"
+    ],
+    "mask_format": "polygons",
+    "conf": 0.3
+  },
+  "vote_options": {
+    "form": {
+      "path_ahead": {
+        "enum": [
+          "clear",
+          "blocked"
+        ]
+      }
+    }
+  },
+  "vote_enabled": true,
+  "settings": {
+    "camera_height_m": 1.5,
+    "stop_distance_m": 2,
+    "path_width_m": 0.8,
+    "min_score": 0.45
+  },
+  "min_zone_points": 3,
+  "dark_brightness": 15,
+  "surface_words": [
+    "asphalt",
+    "blanket",
+    "carpet",
+    "carpeting",
+    "cobblestone",
+    "concrete",
+    "crossing",
+    "crosswalk",
+    "dirt",
+    "doormat",
+    "driveway",
+    "floor",
+    "floorboard",
+    "flooring",
+    "footpath",
+    "glare",
+    "grass",
+    "gravel",
+    "ground",
+    "hardwood",
+    "laminate",
+    "lawn",
+    "leaves",
+    "linoleum",
+    "marking",
+    "mat",
+    "mud",
+    "parquet",
+    "path",
+    "pathway",
+    "pavement",
+    "paving",
+    "reflection",
+    "road",
+    "rug",
+    "sand",
+    "shadow",
+    "sidewalk",
+    "snow",
+    "soil",
+    "stain",
+    "street",
+    "sunlight",
+    "tarmac",
+    "tile",
+    "turf",
+    "walkway"
+  ]
+}
